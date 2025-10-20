@@ -12,59 +12,43 @@ let blocks = Array.from({ length: gridSize }, () => Array(gridSize).fill(0));
 let players = {}; // { id: { x, y } }
 
 wss.on("connection", (ws) => {
-  // Create unique player ID and spawn point
   const id = Date.now() + "-" + Math.floor(Math.random() * 1000);
   const spawn = { x: Math.floor(gridSize / 2), y: Math.floor(gridSize / 2) };
   players[id] = spawn;
 
-  // Send the new player the current world + others
-  ws.send(JSON.stringify({
-    type: "init",
-    myId: id,
-    blocks,
-    players
-  }));
+  console.log(`🟢 Player connected: ${id} at (${spawn.x},${spawn.y})`);
 
-  // Tell others that a new player joined
-  broadcast({
-    type: "join",
-    id,
-    pos: spawn
-  }, ws);
+  ws.send(JSON.stringify({ type: "init", myId: id, blocks, players }));
 
-  // Handle messages from clients
+  broadcast({ type: "join", id, pos: spawn }, ws);
+
   ws.on("message", (msg) => {
     let data;
-    try {
-      data = JSON.parse(msg.toString());
-    } catch {
-      return;
-    }
+    try { data = JSON.parse(msg.toString()); } catch { return; }
 
-    // Player movement
-    if (data.type === "move" && players[id]) {
+    if (data.type === "move") {
       players[id] = data.pos;
+      console.log(`➡️ Player ${id} moved to (${data.pos.x},${data.pos.y})`);
       broadcast({ type: "move", id, pos: data.pos });
     }
 
-    // Block placement / break
     if (data.type === "block") {
       const { x, y, value } = data;
       if (x >= 0 && y >= 0 && x < gridSize && y < gridSize) {
         blocks[y][x] = value;
+        console.log(`🧱 Block placed at (${x},${y}) by player ${id}, type: ${value}`);
         broadcast({ type: "block", x, y, value });
       }
     }
   });
 
-  // Player leaves
   ws.on("close", () => {
     delete players[id];
+    console.log(`🔴 Player disconnected: ${id}`);
     broadcast({ type: "leave", id });
   });
 });
 
-// Broadcast helper
 function broadcast(obj, except) {
   const msg = JSON.stringify(obj);
   wss.clients.forEach((client) => {
